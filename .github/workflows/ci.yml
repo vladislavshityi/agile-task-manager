@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches: [main, spec-planning]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+asyncpg://ci:ci@127.0.0.1:5432/agile
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: agile
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U ci -d agile"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+          require-checksums: true
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Check Ruff lint and formatting
+        run: |
+          uv run --no-sync ruff check
+          uv run --no-sync ruff format --check
+      - name: Apply database migrations
+        run: uv run --no-sync alembic upgrade head
+      - name: Run tests
+        run: uv run --no-sync pytest
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm ci
+      - name: Check lint
+        run: npm run lint
+      - name: Build frontend
+        run: npm run build
+
+  compose:
+    name: Docker Compose smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      AI_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up temporary credentials
+        run: |
+          jwt_secret=$(openssl rand -hex 32)
+          echo "::add-mask::$jwt_secret"
+          echo "JWT_SECRET=$jwt_secret" >> "$GITHUB_ENV"
+      - name: Build images and start the application
+        timeout-minutes: 12
+        run: docker compose --env-file /dev/null -p agile-ci up --build --detach db backend frontend
+      - name: Check API health and frontend
+        timeout-minutes: 2
+        run: |
+          health_url=http://localhost:8080/api/health
+          health_response="$RUNNER_TEMP/health.json"
+          for attempt in {1..30}; do
+            if status=$(curl --fail --silent --max-time 2 --output "$health_response" \
+              --write-out '%{http_code}' "$health_url") &&
+              [[ "$status" == 200 ]] && jq -e '. == {"status": "ok"}' "$health_response" > /dev/null; then
+              break
+            fi
+            if [[ "$attempt" == 30 ]]; then
+              echo "Expected HTTP 200 and a healthy JSON response from $health_url" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+
+          frontend_response="$RUNNER_TEMP/index.html"
+          curl --fail --silent --show-error --max-time 5 http://localhost:8080/ --output "$frontend_response"
+          grep -Fq '<title>Agile Task Manager</title>' "$frontend_response"
+          grep -Fq '<div id="root"></div>' "$frontend_response"
+      - name: Show Compose diagnostics
+        if: ${{ failure() && env.JWT_SECRET != '' }}
+        run: |
+          docker compose --env-file /dev/null -p agile-ci ps --all
+          docker compose --env-file /dev/null -p agile-ci logs --no-color --tail=100
+      - name: Remove Compose resources
+        if: ${{ always() && env.JWT_SECRET != '' }}
+        run: docker compose --env-file /dev/null -p agile-ci down --volumes --rmi local
