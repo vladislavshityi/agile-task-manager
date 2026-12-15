@@ -13,6 +13,10 @@ export const qk = {
   wiki: (wid: string) => ['workspaces', wid, 'wiki'] as const,
   wikiSearch: (wid: string, q: string) => ['workspaces', wid, 'wiki', 'search', q] as const,
   wikiPage: (id: string) => ['wiki', id] as const,
+  analyses: (wid: string) => ['workspaces', wid, 'analyses'] as const,
+  analysis: (wid: string, id: string) => ['workspaces', wid, 'analyses', id] as const,
+  analysisRevision: (wid: string, id: string, revision?: number) =>
+    ['workspaces', wid, 'analyses', id, revision ?? 'latest'] as const,
   aiStatus: ['ai', 'status'] as const,
   invitePreview: (token: string) => ['invites', token] as const,
 }
