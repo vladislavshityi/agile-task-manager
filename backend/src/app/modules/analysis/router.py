@@ -1,11 +1,17 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
 from app.core.deps import CurrentUser, SessionDep
+from app.core.errors import ValidationError
+from app.modules.analysis.extraction import MAX_FILE_SIZE, extract_text
 from app.modules.analysis.schemas import (
     AnalysisCreate,
+    AnalysisExtractedText,
+    AnalysisFileFormat,
     AnalysisRead,
     AnalysisRevisionCreate,
     AnalysisSummary,
@@ -28,6 +34,43 @@ async def create_analysis(
     workspace_id: uuid.UUID, data: AnalysisCreate, user: CurrentUser, session: SessionDep
 ) -> AnalysisRead:
     return await AnalysisService(session).create_analysis(user, workspace_id, data)
+
+
+@router.post(
+    "/workspaces/{workspace_id}/analyses/extract-text",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    },
+)
+async def extract_analysis_text(
+    workspace_id: uuid.UUID,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    format: AnalysisFileFormat,
+    analysis_id: uuid.UUID | None = None,
+) -> AnalysisExtractedText:
+    await AnalysisService(session).require_extraction_access(user, workspace_id, analysis_id)
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != (
+        "application/octet-stream"
+    ):
+        raise ValidationError("Expected a binary file body", "analysis_file_type")
+    data = bytearray()
+    try:
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_FILE_SIZE:
+                raise ValidationError(
+                    f"File exceeds the limit of {MAX_FILE_SIZE} bytes", "analysis_file_limit"
+                )
+            data.extend(chunk)
+    except ClientDisconnect:
+        raise ValidationError("The upload was interrupted", "analysis_file_invalid") from None
+    return await run_in_threadpool(extract_text, bytes(data), format)
 
 
 @router.get("/analyses/{analysis_id}")

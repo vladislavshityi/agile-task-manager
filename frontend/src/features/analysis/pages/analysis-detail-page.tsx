@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -7,9 +7,49 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useWorkspace } from '@/features/workspaces/workspace-context'
 import type { AnalysisFragment } from '@/types/api'
-import { useAnalysis, useAnalysisActions } from '../hooks'
+import { useAnalysis, useAnalysisActions, useRevisionText } from '../hooks'
 import { analysisError, validText } from '../api'
 import { AnalysisForm, RevisionText } from '../components/analysis-form'
+
+function RevisionForm({ workspaceId, analysisId, initialText, pending, onCancel, onSubmit }: {
+  workspaceId: string
+  analysisId: string
+  initialText: string
+  pending: boolean
+  onCancel: () => void
+  onSubmit: (text: string) => Promise<void>
+}) {
+  const draft = useRevisionText(workspaceId, initialText, analysisId)
+  const [error, setError] = useState('')
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (pending || !draft.canSave) return
+    setError('')
+    if (!validText(draft.text)) {
+      setError('Введите текст до 200 000 символов без нулевого символа.')
+      return
+    }
+    try {
+      await onSubmit(draft.text)
+    } catch (error) {
+      setError(analysisError(error))
+    }
+  }
+
+  return (
+    <form className="grid min-w-0 grid-cols-1 gap-4" onSubmit={(event) => void submit(event)}>
+      <RevisionText draft={draft} disabled={pending} />
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="ghost" type="button" disabled={pending} onClick={onCancel}>Отмена</Button>
+        <Button type="submit" disabled={pending || !draft.canSave}>
+          {pending ? 'Сохранение…' : 'Добавить редакцию'}
+        </Button>
+      </div>
+    </form>
+  )
+}
 
 function Fragments({ fragments }: { fragments: AnalysisFragment[] }) {
   return (
@@ -49,27 +89,10 @@ export default function AnalysisDetailPage() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [revisionOpen, setRevisionOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [text, setText] = useState('')
-  const [revisionError, setRevisionError] = useState('')
   const navigate = useNavigate()
   const a = analysis.data
   const latest = !!a && a.revision.number === a.latest_revision
 
-  const saveRevision = async () => {
-    setRevisionError('')
-    if (!validText(text)) {
-      setRevisionError('Введите текст до 200 000 символов без нулевого символа.')
-      return
-    }
-    try {
-      await addRevision.mutateAsync(text)
-      setRevisionOpen(false)
-      setRevision(undefined)
-      toast.success('Редакция добавлена')
-    } catch (error) {
-      setRevisionError(analysisError(error))
-    }
-  }
   const deleteAnalysis = async () => {
     try {
       await remove.mutateAsync()
@@ -101,11 +124,7 @@ export default function AnalysisDetailPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           {a.can_add_revision && latest && (
-            <Button onClick={() => {
-              setText(a.revision.text)
-              setRevisionError('')
-              setRevisionOpen(true)
-            }}>Новая редакция</Button>
+            <Button onClick={() => setRevisionOpen(true)}>Новая редакция</Button>
           )}
           {a.can_manage && latest && <>
             <Button variant="outline" onClick={() => setSettingsOpen(true)}>Название и доступ</Button>
@@ -167,17 +186,16 @@ export default function AnalysisDetailPage() {
                 Текст последней редакции уже подставлен. После сохранения редакцию нельзя изменить.
               </DialogDescription>
             </DialogHeader>
-            <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void saveRevision() }}>
-              <RevisionText value={text} onChange={setText} />
-              {revisionError && <p role="alert" className="text-sm text-destructive">{revisionError}</p>}
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" type="button" disabled={addRevision.isPending}
-                  onClick={() => setRevisionOpen(false)}>Отмена</Button>
-                <Button type="submit" disabled={addRevision.isPending}>
-                  {addRevision.isPending ? 'Сохранение…' : 'Добавить редакцию'}
-                </Button>
-              </div>
-            </form>
+            {revisionOpen && a.can_add_revision && latest && (
+              <RevisionForm key={a.id} workspaceId={id} analysisId={a.id} initialText={a.revision.text}
+                pending={addRevision.isPending} onCancel={() => setRevisionOpen(false)}
+                onSubmit={async (text) => {
+                  await addRevision.mutateAsync(text)
+                  setRevisionOpen(false)
+                  setRevision(undefined)
+                  toast.success('Редакция добавлена')
+                }} />
+            )}
           </DialogContent>
         </Dialog>
         <ConfirmDialog open={deleteOpen && a.can_manage && latest} onOpenChange={setDeleteOpen}

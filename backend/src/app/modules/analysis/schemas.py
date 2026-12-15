@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
@@ -38,6 +38,13 @@ class InvitedMember(ORMModel):
 class AnalysisRevisionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    text: RevisionText
+
+
+AnalysisFileFormat = Literal["txt", "md", "markdown", "docx", "pdf"]
+
+
+class AnalysisExtractedText(BaseModel):
     text: RevisionText
 
 

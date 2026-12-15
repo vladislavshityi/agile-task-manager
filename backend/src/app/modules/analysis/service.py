@@ -73,15 +73,21 @@ class AnalysisService:
         return await self._detail(analysis, permissions, number)
 
     async def add_revision(self, user: User, analysis_id: uuid.UUID, text: str) -> AnalysisRead:
-        analysis, permissions = await self._visible(user, analysis_id, lock=True)
-        if not permissions.can_add_revision:
-            raise Forbidden("Cannot add a revision", "analysis_revision_forbidden")
+        analysis, permissions = await self._editable(user, analysis_id, lock=True)
         # The analysis row serializes all revision number allocations for this analysis.
         number = await self.repo.latest_number(analysis.id) + 1
         await self._create_revision(analysis, user, number, text)
         result = await self._detail(analysis, permissions)
         await self.session.commit()
         return result
+
+    async def require_extraction_access(
+        self, user: User, workspace_id: uuid.UUID, analysis_id: uuid.UUID | None
+    ) -> None:
+        if analysis_id is None:
+            await require_role(self.session, workspace_id, user.id, Role.member)
+        else:
+            await self._editable(user, analysis_id, workspace_id=workspace_id)
 
     async def update_analysis(
         self, user: User, analysis_id: uuid.UUID, data: AnalysisUpdate
@@ -105,6 +111,21 @@ class AnalysisService:
             raise Forbidden("Cannot manage this analysis", "analysis_manage_forbidden")
         await self.repo.delete(analysis)
         await self.session.commit()
+
+    async def _editable(
+        self,
+        user: User,
+        analysis_id: uuid.UUID,
+        *,
+        workspace_id: uuid.UUID | None = None,
+        lock: bool = False,
+    ) -> tuple[Analysis, Permissions]:
+        analysis, permissions = await self._visible(
+            user, analysis_id, workspace_id=workspace_id, lock=lock
+        )
+        if not permissions.can_add_revision:
+            raise Forbidden("Cannot add a revision", "analysis_revision_forbidden")
+        return analysis, permissions
 
     async def _visible(
         self,

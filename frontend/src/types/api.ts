@@ -163,6 +163,12 @@ export interface AnalysisCreateInput extends AnalysisSettings {
   text: string
 }
 
+export type AnalysisFileFormat = 'txt' | 'md' | 'markdown' | 'docx' | 'pdf'
+
+export interface AnalysisExtractedText {
+  text: string
+}
+
 export interface AnalysisSummary {
   id: string
   workspace_id: string

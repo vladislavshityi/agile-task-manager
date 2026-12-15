@@ -51,10 +51,10 @@ export default function AnalysisListPage() {
           <DialogHeader>
             <DialogTitle>Новый анализ</DialogTitle>
             <DialogDescription>
-              Вставьте исходный текст ТЗ. После сохранения редакцию нельзя изменить.
+              Введите текст ТЗ или загрузите файл. После сохранения редакцию нельзя изменить.
             </DialogDescription>
           </DialogHeader>
-          {creating && <AnalysisForm workspaceId={id} withText pending={create.isPending}
+          {creating && <AnalysisForm key={id} workspaceId={id} withText pending={create.isPending}
             onCancel={() => setCreating(false)} onSubmit={async (values) => {
               const result = await create.mutateAsync(values)
               setCreating(false)
