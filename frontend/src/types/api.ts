@@ -144,6 +144,71 @@ export interface WikiPage extends WikiPageSummary {
   updated_by: User
 }
 
+export type AnalysisVisibility = 'invited' | 'workspace'
+export type AnalysisAccess = 'read' | 'edit'
+export type AnalysisFragmentKind = 'heading' | 'paragraph' | 'bullet' | 'numbered'
+
+export interface AnalysisInvitation {
+  user_id: string
+  access: AnalysisAccess
+}
+
+export interface AnalysisSettings {
+  title: string
+  visibility: AnalysisVisibility
+  invited_members: AnalysisInvitation[]
+}
+
+export interface AnalysisCreateInput extends AnalysisSettings {
+  text: string
+}
+
+export type AnalysisFileFormat = 'txt' | 'md' | 'markdown' | 'docx' | 'pdf'
+
+export interface AnalysisExtractedText {
+  text: string
+}
+
+export interface AnalysisSummary {
+  id: string
+  workspace_id: string
+  title: string
+  visibility: AnalysisVisibility
+  created_by: Pick<User, 'id' | 'full_name'>
+  created_at: string
+  latest_revision: number
+}
+
+export interface AnalysisRevisionSummary {
+  number: number
+  created_by: Pick<User, 'id' | 'full_name'>
+  created_at: string
+}
+
+export interface AnalysisFragment {
+  number: number
+  kind: AnalysisFragmentKind
+  section_path: string[]
+  source_number: string | null
+  introduction: string | null
+  start_offset: number
+  end_offset: number
+  text: string
+}
+
+export interface AnalysisRevision extends AnalysisRevisionSummary {
+  text: string
+  fragments: AnalysisFragment[]
+}
+
+export interface Analysis extends AnalysisSummary {
+  revision: AnalysisRevision
+  revisions: AnalysisRevisionSummary[]
+  invited_members: AnalysisInvitation[]
+  can_manage: boolean
+  can_add_revision: boolean
+}
+
 export interface ApiErrorBody {
   detail: string
   code: string

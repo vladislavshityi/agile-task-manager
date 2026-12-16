@@ -16,6 +16,7 @@ type Query = Record<string, string | number | boolean | null | undefined>
 
 interface RequestOptions {
   body?: unknown
+  binaryBody?: Blob
   query?: Query
   signal?: AbortSignal
 }
@@ -45,14 +46,15 @@ async function send(method: string, path: string, opts: RequestOptions = {}): Pr
   const headers: Record<string, string> = {}
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
-  if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (opts.binaryBody) headers['Content-Type'] = 'application/octet-stream'
+  else if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
 
   let res: Response
   try {
     res = await fetch(buildUrl(path, opts.query), {
       method,
       headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body: opts.binaryBody ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
       signal: opts.signal,
     })
   } catch (err) {
@@ -83,6 +85,8 @@ async function request<T>(method: string, path: string, opts: RequestOptions = {
 export const api = {
   get: <T>(path: string, query?: Query) => request<T>('GET', path, { query }),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, { body: body ?? {} }),
+  postBinary: <T>(path: string, binaryBody: Blob, query?: Query, signal?: AbortSignal) =>
+    request<T>('POST', path, { binaryBody, query, signal }),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, { body }),
   delete: <T = void>(path: string) => request<T>('DELETE', path),
   /** POST that hands back the raw response so the caller can read a streamed body. */

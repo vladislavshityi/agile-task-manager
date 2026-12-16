@@ -35,6 +35,14 @@ export const router = createBrowserRouter([
           { path: 'calendar', element: lazyPage(<CalendarPage />) },
           { path: 'wiki', element: lazyPage(<WikiPage />) },
           { path: 'wiki/:pageId', element: lazyPage(<WikiPage />) },
+          {
+            path: 'analysis',
+            lazy: async () => ({ Component: (await import('@/features/analysis/pages/analysis-list-page')).default }),
+          },
+          {
+            path: 'analysis/:analysisId',
+            lazy: async () => ({ Component: (await import('@/features/analysis/pages/analysis-detail-page')).default }),
+          },
           { path: 'settings', element: lazyPage(<SettingsPage />) },
         ],
       },
